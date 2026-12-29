@@ -3,6 +3,7 @@ const crypto = require('crypto');
 const path = require('path');
 const { Pool } = require('pg');
 const nodemailer = require('nodemailer');
+const { Country, State, City } = require('country-state-city');
 const event = require('./event');
 
 const env = process.env;
@@ -116,9 +117,17 @@ const phoneOk = p => /^\+?\d{10,15}$/.test(p.replace(/[\s-]/g, ''));
 
 function cleanRunner(raw, i, cat, total) {
   const who = total > 1 ? `Runner ${i + 1}: ` : '';
-  const need = i === 0 ? { ...FIELDS, ...LEAD_FIELDS } : FIELDS;
+  const need = i === 0 ? { ...FIELDS, ...LEAD_FIELDS } : { ...FIELDS };
+  let optional = OPTIONAL;
+  if (i === 0) {
+    const country = COUNTRIES.find(c => c.name === String((raw && raw.country) || '').trim());
+    if (!country) throw new Error(`${who}please choose a country from the list.`);
+    // Not every country has states or postal codes.
+    if (!State.getStatesOfCountry(country.code).length) { delete need.state; optional = [...optional, 'state']; }
+    if (country.code !== 'IN') { delete need.pincode; optional = [...optional, 'pincode']; }
+  }
   const r = {};
-  for (const k of [...Object.keys(need), ...OPTIONAL]) r[k] = String((raw && raw[k]) || '').trim().slice(0, 300);
+  for (const k of [...Object.keys(need), ...optional]) r[k] = String((raw && raw[k]) || '').trim().slice(0, 300);
   for (const [k, label] of Object.entries(need)) if (!r[k]) throw new Error(`${who}please enter the ${label}.`);
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(r.email)) throw new Error(`${who}the email address doesn't look right.`);
   if (!phoneOk(r.phone)) throw new Error(`${who}the phone number needs at least 10 digits.`);
@@ -132,7 +141,18 @@ function cleanRunner(raw, i, cat, total) {
 }
 
 app.get('/health', (req, res) => res.json({ ok: true }));
-app.get('/api/event', (req, res) => res.json({ ...event, open: isOpen() }));
+const COUNTRIES = Country.getAllCountries().map(c => ({ code: c.isoCode, name: c.name }));
+const names = list => [...new Set(list.map(x => x.name))].sort((a, b) => a.localeCompare(b));
+app.get('/api/event', (req, res) => res.json({ ...event, open: isOpen(), countries: COUNTRIES }));
+app.get('/api/geo/states', (req, res) => {
+  res.set('Cache-Control', 'public, max-age=86400').json(names(State.getStatesOfCountry(String(req.query.country || ''))));
+});
+app.get('/api/geo/cities', (req, res) => {
+  const country = String(req.query.country || ''), state = String(req.query.state || '');
+  const s = State.getStatesOfCountry(country).find(x => x.name === state);
+  const list = s ? City.getCitiesOfState(country, s.isoCode) : state ? [] : City.getCitiesOfCountry(country) || [];
+  res.set('Cache-Control', 'public, max-age=86400').json(names(list));
+});
 
 // Slows down anyone trying to guess codes: 30 checks per 10 minutes from one address.
 const tries = new Map();
@@ -279,7 +299,7 @@ Your entry for ${event.name} is confirmed.
 
 Registration ID: ${r.id}
 Category: ${cat.name}${r.entry_type === 'group' ? ` (group of ${event.groupSize}${r.team_name ? ', ' + r.team_name : ''})` : ''}
-Date: ${event.date || 'To be announced'}
+Date: ${event.dateText || event.date || 'To be announced'}
 Venue: ${event.venue}
 Reporting time: ${cat.report || ''}
 ${r.coupon_code ? `Coupon: ${r.coupon_code} (Rs ${r.discount_amount.toLocaleString('en-IN')} off)\n` : ''}Amount paid: Rs ${r.total_amount.toLocaleString('en-IN')}

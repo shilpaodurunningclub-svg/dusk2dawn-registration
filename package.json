@@ -3,9 +3,14 @@
   "version": "1.0.0",
   "private": true,
   "main": "server.js",
-  "engines": { "node": ">=18" },
-  "scripts": { "start": "node server.js" },
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node server.js"
+  },
   "dependencies": {
+    "country-state-city": "^3.2.1",
     "express": "^4.19.2",
     "nodemailer": "^6.9.14",
     "pg": "^8.12.0"

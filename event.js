@@ -3,7 +3,8 @@
 module.exports = {
   name: 'Dusk to Dawn Ultra',
   tagline: 'The Zero Altitude Ultra',
-  date: '2027-04-19',         // YYYY-MM-DD. Ages are checked on this date.
+  date: '2027-04-18',         // the day it starts, YYYY-MM-DD. Ages are checked on this date.
+  dateText: 'Sunday 18 April 2027, 6:00 PM to Monday 19 April 2027, 6:00 AM',  // shown on the form and in emails
   venue: 'Padubidri Beach Front, Udupi district, Karnataka',
   gstPercent: 18,             // added on top of the fees below. 0 = fees are the final price.
   contactPhone: '98440 92027',
