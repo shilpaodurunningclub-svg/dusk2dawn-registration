@@ -30,6 +30,8 @@ input[type=radio],input[type=checkbox]{accent-color:var(--sun);width:18px;height
 .row{display:flex;justify-content:space-between;padding:5px 0}.total{font-size:22px;font-weight:600;border-top:1px solid var(--line);margin-top:6px;padding-top:12px}
 button{width:100%;min-height:52px;border:0;border-radius:8px;background:var(--sun);color:#fff;font:600 18px Barlow,sans-serif;cursor:pointer;margin-top:14px}
 button:disabled{background:#8b94a3;cursor:default}
+.coupon{display:flex;gap:10px}.coupon input{flex:1;min-width:0;text-transform:uppercase}.coupon button{width:auto;min-height:46px;margin:0;padding:0 20px;font-size:16px;background:var(--night)}
+.cmsg{margin:6px 0 14px;font-size:15px;min-height:1.5em;color:#a31515}.cmsg.ok{color:#17693a}
 .err{color:#a31515;font-weight:500;margin:12px 0 0}.note{background:#fff3d9;border-radius:7px;padding:12px 14px;margin:0 0 24px}
 @media(max-width:560px){.grid{grid-template-columns:1fr}form,.box{margin-left:10px;margin-right:10px;padding:22px 16px}}
 </style></head><body>
@@ -51,12 +53,12 @@ button:disabled{background:#8b94a3;cursor:default}
     <p><strong>My details.</strong> The information on this form will be used to run the event and contact me about it.</p>
     <p><strong>Under 18 and groups.</strong> If I am registering anyone else, I have their permission. For a runner under 18, I am their parent or guardian, or have that person's consent, and accept this waiver for them.</p>
   </div><label class="tick"><input type="checkbox" id="waiver"><span>I have read and accept the waiver.</span></label></section>
-  <section style="padding:0"><h2>Your total</h2><div id="sum"></div><p class="err" id="err" role="alert"></p><button id="go">Continue to payment</button><p class="hint" id="help"></p></section>
+  <section style="padding:0"><h2>Your total</h2><div class="f"><label for="coupon">Coupon code (optional)</label><div class="coupon"><input id="coupon" maxlength="40" autocomplete="off" autocapitalize="characters" spellcheck="false"><button type="button" id="apply">Apply</button></div><p class="cmsg" id="cmsg" role="status"></p></div><div id="sum"></div><p class="err" id="err" role="alert"></p><button id="go">Continue to payment</button><p class="hint" id="help"></p></section>
 </form>
 <div class="box" id="done" hidden tabindex="-1"><h2>You're registered</h2><p>Your registration ID is <strong id="rid"></strong>. Please save it.</p><p>We'll email a confirmation to <span id="remail"></span>. If it hasn't arrived, check your spam folder.</p></div>
 <script>
 const $=id=>document.getElementById(id), inr=n=>'₹'+n.toLocaleString('en-IN');
-let ev, cat, type='solo', saved=null;
+let ev, cat, type='solo', saved=null, coupon=null;
 const el=(t,p={},...k)=>{const e=Object.assign(document.createElement(t),p);e.append(...k);return e};
 const STATES='Andaman and Nicobar Islands,Andhra Pradesh,Arunachal Pradesh,Assam,Bihar,Chandigarh,Chhattisgarh,Dadra and Nagar Haveli and Daman and Diu,Delhi,Goa,Gujarat,Haryana,Himachal Pradesh,Jammu and Kashmir,Jharkhand,Karnataka,Kerala,Ladakh,Lakshadweep,Madhya Pradesh,Maharashtra,Manipur,Meghalaya,Mizoram,Nagaland,Odisha,Puducherry,Punjab,Rajasthan,Sikkim,Tamil Nadu,Telangana,Tripura,Uttar Pradesh,Uttarakhand,West Bengal,Outside India'.split(',');
 function field(i,k,label,o={}){
@@ -88,7 +90,23 @@ function drawRunners(){
   box.firstChild.querySelector('h2').textContent=n>1?'Runner 1 (main contact)':'Your details';
   while(box.children.length<n)box.append(runner(box.children.length,n));
 }
-function money(){const b=type==='group'?cat.groupFee:cat.fee,g=Math.round(b*ev.gstPercent/100);return{b,g,t:b+g}}
+function money(){const b=type==='group'?cat.groupFee:cat.fee,d=!coupon?0:coupon.kind==='percent'?Math.round(b*coupon.value/100):Math.min(coupon.value,b),g=Math.round((b-d)*ev.gstPercent/100);return{b,d,g,t:b-d+g}}
+function couponMsg(t,ok){$('cmsg').textContent=t;$('cmsg').className='cmsg'+(ok?' ok':'')}
+function dropCoupon(t=''){coupon=null;$('coupon').readOnly=false;$('apply').textContent='Apply';couponMsg(t)}
+async function applyCoupon(){
+  const code=$('coupon').value.trim();
+  if(!cat)return couponMsg('Please choose a run first.');
+  if(!code)return couponMsg('Please enter a coupon code.');
+  const btn=$('apply'),forCat=cat; btn.disabled=true;
+  try{
+    const c=await api('api/coupon',{code,category:cat.id,email:($('r0_email')||{}).value||''});
+    if(cat!==forCat)return dropCoupon('You changed your run. Please apply the code again.');
+    coupon=c;$('coupon').value=c.code;$('coupon').readOnly=true;btn.textContent='Remove';
+    couponMsg(c.kind==='percent'?`${c.value}% off applied.`:`${inr(money().d)} off applied.`,true);
+  }catch(x){dropCoupon(x.message)}finally{btn.disabled=false;refresh()}
+}
+$('apply').onclick=()=>{if(coupon){$('coupon').value='';dropCoupon();refresh()}else applyCoupon()};
+$('coupon').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();if(!coupon)applyCoupon()}};
 function refresh(){
   $('typeBox').hidden=!(cat&&cat.groupFee); if(cat&&!cat.groupFee)type='solo';
   $('types').replaceChildren();
@@ -99,11 +117,13 @@ function refresh(){
   drawRunners(); $('sum').replaceChildren();
   const row=(a,b,c='')=>$('sum').append(el('div',{className:'row '+c},el('span',{textContent:a}),el('span',{textContent:b})));
   if(!cat)return $('sum').append(el('p',{className:'hint',textContent:'Choose a run to see the fee.'}));
-  const m=money(); row(cat.name+(type==='group'?`, group of ${ev.groupSize}`:''),inr(m.b)); if(m.g)row(`GST (${ev.gstPercent}%)`,inr(m.g)); row('Total',inr(m.t),'total');
+  const m=money(); row(cat.name+(type==='group'?`, group of ${ev.groupSize}`:''),inr(m.b)); if(m.d)row(`Coupon ${coupon.code}`,'−'+inr(m.d)); if(m.g)row(`GST (${ev.gstPercent}%)`,inr(m.g)); row('Total',inr(m.t),'total');
+  if(ev.open&&!$('go').disabled)$('go').textContent=goText();
 }
+const goText=()=>cat&&money().t===0?'Complete registration':'Continue to payment';
 function fail(msg,node){$('err').textContent=msg;if(node){node.focus();node.scrollIntoView({block:'center'})}}
 const read=f=>new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result.split(',')[1]);r.onerror=no;r.readAsDataURL(f)});
-async function api(url,body){const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'Something went wrong. Please try again.');return j}
+async function api(url,body){const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const j=await r.json().catch(()=>({}));if(!r.ok)throw Object.assign(new Error(j.error||'Something went wrong. Please try again.'),{coupon:j.coupon});return j}
 const loadRzp=()=>window.Razorpay?Promise.resolve():new Promise((ok,no)=>{const s=el('script',{src:'https://checkout.razorpay.com/v1/checkout.js'});s.onload=ok;s.onerror=()=>no(new Error("The payment window didn't load. Check your connection and try again."));document.head.append(s)});
 function finish(id,email){$('form').hidden=true;$('rid').textContent=id;$('remail').textContent=email;$('done').hidden=false;$('done').focus();scrollTo(0,0)}
 $('form').onsubmit=async e=>{
@@ -118,11 +138,12 @@ $('form').onsubmit=async e=>{
   const f=$('cert').files[0];
   if(cat.certificate&&!f)return fail('Please upload your finisher certificate.',$('cert'));
   if(cat.certificate&&f.size>3*1024*1024)return fail('The certificate must be smaller than 3 MB.',$('cert'));
+  if(!coupon&&$('coupon').value.trim())return fail('Tap Apply to use your coupon code, or clear the box.',$('coupon'));
   if(!$('waiver').checked)return fail('Please accept the waiver.',$('waiver'));
-  const btn=$('go'); btn.disabled=true; btn.textContent='Please wait…'; const reset=()=>{btn.disabled=false;btn.textContent='Continue to payment'};
+  const btn=$('go'); btn.disabled=true; btn.textContent='Please wait…'; const reset=()=>{btn.disabled=false;btn.textContent=goText()};
   try{
     const runners=[...$('runners').children].map(s=>Object.fromEntries([...s.querySelectorAll('[data-k]')].filter(c=>!c.closest('.f').hidden).map(c=>[c.dataset.k,c.value.trim()])));
-    const body={category:cat.id,entryType:type,teamName:$('teamName').value,runners,waiver:true};
+    const body={category:cat.id,entryType:type,teamName:$('teamName').value,runners,waiver:true,couponCode:coupon?coupon.code:''};
     const key=JSON.stringify(body)+(cat.certificate?f.name+f.size+f.lastModified:'');
     if(cat.certificate)body.certificate={name:f.name,data:await read(f)};
     if(!saved||saved.key!==key)saved={key,id:(await api('api/register',body)).id}; // retrying a payment reuses the same entry
@@ -133,7 +154,7 @@ $('form').onsubmit=async e=>{
       handler:async p=>{try{await api('api/verify',p);finish(id,lead.email)}catch(x){reset();fail(`We received your payment but couldn't confirm it here. Please don't pay again. Call ${ev.contactPhone} and quote ${id}.`)}},
       modal:{ondismiss:()=>{reset();fail("Payment wasn't completed. You can try again.")}}});
     rz.open();
-  }catch(x){reset();fail(x.message)}
+  }catch(x){if(x.coupon){saved=null;dropCoupon(x.message);refresh()}reset();fail(x.message)}
 };
 fetch('api/event').then(r=>r.json()).then(d=>{
   ev=d; $('tag').textContent=d.tagline;
@@ -141,7 +162,7 @@ fetch('api/event').then(r=>r.json()).then(d=>{
   $('closed').hidden=d.open; $('go').disabled=!d.open; if(!d.open)$('go').textContent='Registration opens soon';
   $('help').textContent=`Every entry includes: ${d.kit.join(', ').toLowerCase()}. Questions? Call ${d.contactPhone}.`;
   if(d.gstPercent){$('gstNote').textContent=`${d.gstPercent}% GST is added to the fees below.`;$('gstNote').hidden=false}
-  d.categories.forEach(c=>{const r=el('input',{type:'radio',name:'cat',value:c.id});r.onchange=()=>{cat=c;refresh()};
+  d.categories.forEach(c=>{const r=el('input',{type:'radio',name:'cat',value:c.id});r.onchange=()=>{cat=c;const again=coupon;refresh();if(again){dropCoupon();applyCoupon()}};
     $('cats').append(el('label',{className:'cat'},r,el('strong',{textContent:c.name}),el('b',{textContent:inr(c.fee)}),
       el('small',{textContent:`Report ${c.report}. Runs ${c.start} to ${c.end}. ${c.note}. Age ${c.minAge}+.`+(c.groupFee?` Group of ${d.groupSize}: ${inr(c.groupFee)}.`:'')})))});
   refresh();
