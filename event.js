@@ -5,7 +5,7 @@ module.exports = {
   tagline: 'The Zero Altitude Ultra',
   date: '2027-04-19',         // YYYY-MM-DD. Ages are checked on this date.
   venue: 'Padubidri Beach Front, Udupi district, Karnataka',
-  gstPercent: 0,              // 0 = fees below are the final price. 18 = add 18% GST on top.
+  gstPercent: 18,             // added on top of the fees below. 0 = fees are the final price.
   contactPhone: '98440 92027',
   kit: ['T-shirt', 'Bib', 'Aid stations', 'Snacks', 'Dinner', 'Post-run meal', 'Finisher medal'],
   categories: [
